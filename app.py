@@ -275,17 +275,6 @@ with tab_today:
         if "draft_meal" not in st.session_state:
             st.session_state.draft_meal = ""
 
-        ex_cols = st.columns(4)
-        examples = [
-            ("فطار مصري", "رغيف بلدي و 4 معالق فول ومعلقة زيت وبيضة مسلوقة"),
-            ("غداء بيتي", "طبق رز وسط وربع فرخة مشوية وطبق سلطة"),
-            ("كشري", "طبق كشري وسط"),
-            ("عشاء خفيف", "كوباية شاي بلبن بمعلقتين سكر و 2 بقسماط"),
-        ]
-        for col, (label, sample) in zip(ex_cols, examples):
-            if col.button(label, use_container_width=True):
-                st.session_state.draft_meal = sample
-
         raw_text = st.text_area(
             "اكتب وجبتك بالمصري",
             value=st.session_state.draft_meal,
