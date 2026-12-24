@@ -87,6 +87,13 @@ def extract_qty_multiplier(text: str) -> float:
     return 1.0
 
 
+def split_meal_items(raw_text: str) -> List[str]:
+    normalized = re.sub(r"\s*\+\s*", "\n", raw_text)
+    normalized = re.sub(r"[،,\n]+", "\n", normalized)
+    normalized = re.sub(r"(?:^|\s)و(?=\S)", "\n", normalized)
+    return [part.strip() for part in normalized.splitlines() if part.strip()]
+
+
 def parse_meal_with_gemini(raw_text: str) -> Optional[Dict[str, Any]]:
     if not GEMINI_API_KEY:
         return None
@@ -122,7 +129,7 @@ def parse_meal_with_gemini(raw_text: str) -> Optional[Dict[str, Any]]:
 
 
 def parse_meal_fallback(raw_text: str) -> Dict[str, Any]:
-    parts = [p.strip() for p in re.split(r"[،,\n+ و]+", raw_text) if p.strip()]
+    parts = split_meal_items(raw_text)
     items: List[Dict[str, Any]] = []
     totals = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fats": 0.0}
 
@@ -153,19 +160,21 @@ def parse_meal_fallback(raw_text: str) -> Dict[str, Any]:
             totals["protein"] += p
             totals["carbs"] += c
             totals["fats"] += f
-
-    if not items:
-        items.append(
-            {
-                "name": raw_text[:60],
-                "qty": "تقديري",
-                "calories": 250.0,
-                "protein": 8.0,
-                "carbs": 35.0,
-                "fats": 8.0,
-            }
-        )
-        totals = {"calories": 250.0, "protein": 8.0, "carbs": 35.0, "fats": 8.0}
+        else:
+            items.append(
+                {
+                    "name": part[:60],
+                    "qty": "تقديري",
+                    "calories": 150.0,
+                    "protein": 5.0,
+                    "carbs": 20.0,
+                    "fats": 5.0,
+                }
+            )
+            totals["calories"] += 150.0
+            totals["protein"] += 5.0
+            totals["carbs"] += 20.0
+            totals["fats"] += 5.0
 
     for k in totals:
         totals[k] = round(totals[k], 1)
@@ -200,7 +209,7 @@ def main() -> None:
         with c1:
             raw_text = st.text_area(
                 "اكتبي أكلك بالمصري وبالوحدات المنزلية",
-                placeholder="مثال: رغيف عيش بلدي وفول وطعميتين، أو طبق كشري متوسط",
+                placeholder="مثال: عيش بلدي + 2 بيض + جبنة قريش، أو طبق كشري متوسط",
                 height=90,
             )
         with c2:
