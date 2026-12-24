@@ -256,7 +256,7 @@ with st.sidebar:
         )
         st.dataframe(guide_df, use_container_width=True, hide_index=True)
 
-st.title("🥗 Yummy")
+st.title("💪🏻 Yummy")
 st.caption("تتبع الأكل المصري بالكتابة الحرة والمقاييس المنزلية — موبايل وكمبيوتر")
 
 df_all = fetch_meals_df()
