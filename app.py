@@ -3,6 +3,7 @@ import os
 import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+from uuid import uuid4
 
 import pandas as pd
 import requests
@@ -47,22 +48,9 @@ def get_secret(name: str, default: str = "") -> str:
     return os.getenv(name, default).strip()
 
 
-SUPABASE_URL = get_secret("SUPABASE_URL").rstrip("/")
-if SUPABASE_URL and not SUPABASE_URL.startswith(("http://", "https://")):
-    SUPABASE_URL = f"https://{SUPABASE_URL}"
-
-SUPABASE_ANON_KEY = get_secret("SUPABASE_ANON_KEY")
 GEMINI_API_KEY = get_secret("GEMINI_API_KEY")
+STORAGE_FILE = "yummy_meals.json"
 
-if not SUPABASE_URL.startswith("https://") or not SUPABASE_ANON_KEY:
-    st.error(
-        "تأكدي إن SUPABASE_URL يبدأ بـ https:// (مثال: https://xxxx.supabase.co) "
-        "وإن SUPABASE_ANON_KEY موجود في Secrets، ثم اعملي Save و Reboot app."
-    )
-    st.stop()
-
-
-# قاموس تقريبي للأكل المصري بالوحدات المنزلية (Fallback لو مفيش Gemini API Key)
 EGYPTIAN_FOOD_DB: List[Tuple[str, Dict[str, Any]]] = [
     ("كشري", {"name": "كشري", "unit": "طبق متوسط", "cal": 520, "p": 15, "c": 92, "f": 10}),
     ("فول", {"name": "فول مدمس", "unit": "مغرفة / نص رغيف", "cal": 180, "p": 10, "c": 26, "f": 4}),
@@ -185,210 +173,27 @@ def parse_meal_fallback(raw_text: str) -> Dict[str, Any]:
     return {"items": items, "totals": totals}
 
 
-def auth_headers() -> Dict[str, str]:
-    return {
-        "apikey": SUPABASE_ANON_KEY,
-        "Content-Type": "application/json",
-    }
-
-
-def user_db_headers(access_token: str) -> Dict[str, str]:
-    return {
-        "apikey": SUPABASE_ANON_KEY,
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json",
-        "Prefer": "return=representation",
-    }
-
-
-def sign_up(email: str, password: str) -> Tuple[bool, str]:
+def load_meals() -> List[Dict[str, Any]]:
+    if not os.path.exists(STORAGE_FILE):
+        return []
     try:
-        resp = requests.post(
-            f"{SUPABASE_URL}/auth/v1/signup",
-            headers=auth_headers(),
-            json={"email": email, "password": password},
-            timeout=15,
-        )
-    except Exception as exc:
-        return False, f"تعذر الاتصال بـ Supabase: {exc}"
-
-    try:
-        data = resp.json() if resp.content else {}
+        with open(STORAGE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
     except Exception:
-        data = {}
-
-    if resp.status_code in (200, 201):
-        session = data.get("session")
-        user = data.get("user") or {}
-        if session and session.get("access_token"):
-            st.session_state["auth"] = {
-                "access_token": session["access_token"],
-                "refresh_token": session.get("refresh_token", ""),
-                "user_id": user.get("id", ""),
-                "email": user.get("email", email),
-            }
-            return True, "تم إنشاء الحساب وتسجيل الدخول بنجاح."
-        return True, "تم إنشاء الحساب. راجعي بريدك الإلكتروني لتأكيد الحساب ثم سجّلي الدخول."
-
-    detail = (
-        data.get("msg")
-        or data.get("error_description")
-        or data.get("message")
-        or resp.text
-        or "تعذر إنشاء الحساب."
-    )
-    return False, f"[{resp.status_code}] {detail}"
+        return []
 
 
-def sign_in(email: str, password: str) -> Tuple[bool, str]:
-    try:
-        resp = requests.post(
-            f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
-            headers=auth_headers(),
-            json={"email": email, "password": password},
-            timeout=15,
-        )
-    except Exception as exc:
-        return False, f"تعذر الاتصال بـ Supabase: {exc}"
-
-    try:
-        data = resp.json() if resp.content else {}
-    except Exception:
-        data = {}
-
-    if resp.status_code == 200 and data.get("access_token"):
-        user = data.get("user") or {}
-        st.session_state["auth"] = {
-            "access_token": data["access_token"],
-            "refresh_token": data.get("refresh_token", ""),
-            "user_id": user.get("id", ""),
-            "email": user.get("email", email),
-        }
-        return True, "تم تسجيل الدخول."
-
-    detail = (
-        data.get("msg")
-        or data.get("error_description")
-        or data.get("message")
-        or resp.text
-        or "بيانات الدخول غير صحيحة."
-    )
-    return False, f"[{resp.status_code}] {detail}"
-
-
-def fetch_meals(access_token: str, start_date: date) -> List[Dict[str, Any]]:
-    params = {
-        "select": "*",
-        "entry_date": f"gte.{start_date.isoformat()}",
-        "order": "entry_date.desc,created_at.desc",
-    }
-    resp = requests.get(
-        f"{SUPABASE_URL}/rest/v1/meals",
-        headers=user_db_headers(access_token),
-        params=params,
-        timeout=15,
-    )
-    if resp.status_code == 200:
-        return resp.json()
-    st.error(f"تعذر قراءة الوجبات من قاعدة البيانات: [{resp.status_code}] {resp.text}")
-    return []
-
-
-def insert_meal(access_token: str, user_id: str, payload: Dict[str, Any]) -> bool:
-    row = {
-        "user_id": user_id,
-        "entry_date": payload["entry_date"],
-        "meal_type": payload["meal_type"],
-        "raw_text": payload["raw_text"],
-        "items_json": payload["items"],
-        "calories": payload["calories"],
-        "protein": payload["protein"],
-        "carbs": payload["carbs"],
-        "fats": payload["fats"],
-    }
-    resp = requests.post(
-        f"{SUPABASE_URL}/rest/v1/meals",
-        headers=user_db_headers(access_token),
-        json=row,
-        timeout=15,
-    )
-    if resp.status_code in (200, 201):
-        return True
-    st.error(f"تعذر حفظ الوجبة: [{resp.status_code}] {resp.text}")
-    return False
-
-
-def delete_meal(access_token: str, meal_id: int) -> bool:
-    resp = requests.delete(
-        f"{SUPABASE_URL}/rest/v1/meals",
-        headers=user_db_headers(access_token),
-        params={"id": f"eq.{meal_id}"},
-        timeout=15,
-    )
-    return resp.status_code in (200, 204)
-
-
-def render_auth_screen() -> None:
-    st.title("🍽️ Yummy")
-    st.caption("تتبع الأكل المصري بالوحدات المنزلية — كل حساب له بياناته المستقلة")
-
-    tab_login, tab_signup = st.tabs(["تسجيل الدخول", "حساب جديد"])
-
-    with tab_login:
-        with st.form("login_form"):
-            email = st.text_input("البريد الإلكتروني", key="login_email")
-            password = st.text_input("كلمة المرور", type="password", key="login_pass")
-            submitted = st.form_submit_button("دخول")
-            if submitted:
-                if not email or not password:
-                    st.warning("اكتبي البريد الإلكتروني وكلمة المرور.")
-                else:
-                    ok, msg = sign_in(email.strip(), password)
-                    if ok:
-                        st.success(msg)
-                        st.rerun()
-                    else:
-                        st.error(msg)
-
-    with tab_signup:
-        with st.form("signup_form"):
-            email = st.text_input("البريد الإلكتروني", key="signup_email")
-            password = st.text_input("كلمة المرور (6 أحرف على الأقل)", type="password", key="signup_pass")
-            submitted = st.form_submit_button("إنشاء حساب")
-            if submitted:
-                if len(password) < 6:
-                    st.warning("كلمة المرور لازم تكون 6 أحرف على الأقل.")
-                else:
-                    ok, msg = sign_up(email.strip(), password)
-                    if ok:
-                        st.success(msg)
-                        if "auth" in st.session_state:
-                            st.rerun()
-                    else:
-                        st.error(msg)
+def save_meals(meals: List[Dict[str, Any]]) -> None:
+    with open(STORAGE_FILE, "w", encoding="utf-8") as f:
+        json.dump(meals, f, ensure_ascii=False, indent=2)
 
 
 def main() -> None:
-    auth = st.session_state.get("auth")
-    if not auth or not auth.get("access_token"):
-        render_auth_screen()
-        return
-
-    user_email = auth["email"]
-    user_id = auth["user_id"]
-    access_token = auth["access_token"]
-
-    top_l, top_r = st.columns([4, 1])
-    with top_l:
-        st.title("🍽️ Yummy")
-        st.caption(f"الحساب الحالي: {user_email}")
-    with top_r:
-        if st.button("تسجيل الخروج"):
-            st.session_state.pop("auth", None)
-            st.rerun()
+    st.title("🍽️ Yummy")
+    st.caption("حساب شخصي — تتبع الأكل المصري بالوحدات المنزلية")
 
     st.divider()
-
     st.subheader("أكلتي إيه النهاردة؟")
     with st.form("meal_form", clear_on_submit=True):
         c1, c2 = st.columns([2, 1])
@@ -404,29 +209,26 @@ def main() -> None:
 
         submit_meal = st.form_submit_button("حساب وحفظ الوجبة")
 
+    meals = load_meals()
+
     if submit_meal and raw_text.strip():
         parsed = parse_meal_with_gemini(raw_text.strip()) or parse_meal_fallback(raw_text.strip())
         totals = parsed["totals"]
-        ok = insert_meal(
-            access_token=access_token,
-            user_id=user_id,
-            payload={
-                "entry_date": entry_date.isoformat(),
-                "meal_type": meal_type,
-                "raw_text": raw_text.strip(),
-                "items": parsed["items"],
-                "calories": totals["calories"],
-                "protein": totals["protein"],
-                "carbs": totals["carbs"],
-                "fats": totals["fats"],
-            },
-        )
-        if ok:
-            st.success("تم حفظ الوجبة في حسابك.")
-            st.rerun()
-
-    meals = fetch_meals(access_token, date.today() - timedelta(days=30))
-    df = pd.DataFrame(meals) if meals else pd.DataFrame()
+        new_meal = {
+            "id": str(uuid4()),
+            "entry_date": entry_date.isoformat(),
+            "meal_type": meal_type,
+            "raw_text": raw_text.strip(),
+            "items_json": parsed["items"],
+            "calories": totals["calories"],
+            "protein": totals["protein"],
+            "carbs": totals["carbs"],
+            "fats": totals["fats"],
+        }
+        meals.insert(0, new_meal)
+        save_meals(meals)
+        st.success("تم حفظ الوجبة.")
+        st.rerun()
 
     st.divider()
     st.subheader("المتابعة والتحليلات")
@@ -440,9 +242,12 @@ def main() -> None:
     else:
         start_d = today - timedelta(days=29)
 
+    df = pd.DataFrame(meals) if meals else pd.DataFrame()
     if not df.empty:
         df["entry_date_obj"] = pd.to_datetime(df["entry_date"]).dt.date
-        filtered = df[df["entry_date_obj"] >= start_d].copy()
+        filtered = df[df["entry_date_obj"] >= start_d].sort_values(
+            by="entry_date", ascending=False
+        )
     else:
         filtered = pd.DataFrame()
 
@@ -472,16 +277,12 @@ def main() -> None:
             ):
                 st.write(row["raw_text"])
                 items = row.get("items_json") or []
-                if isinstance(items, str):
-                    try:
-                        items = json.loads(items)
-                    except Exception:
-                        items = []
                 if items:
                     st.dataframe(pd.DataFrame(items), use_container_width=True, hide_index=True)
                 if st.button("حذف الوجبة", key=f"del_{row['id']}"):
-                    if delete_meal(access_token, int(row["id"])):
-                        st.rerun()
+                    meals = [m for m in meals if str(m.get("id")) != str(row["id"])]
+                    save_meals(meals)
+                    st.rerun()
     else:
         st.info("مفيش وجبات متسجلة في الفترة دي لسه.")
 
