@@ -15,39 +15,14 @@ st.set_page_config(
     layout="wide",
 )
 
-# واجهة فاتحة نظيفة متوافقة مع الموبايل والكمبيوتر
-st.markdown(
-    """
-    <style>
-        .stApp {
-            direction: RTL;
-            text-align: right;
-            background-color: #ffffff;
-            color: #2f4f4f;
-        }
-        [data-testid="stMetricValue"] {
-            font-size: 1.5rem;
-            color: #800000;
-        }
-        .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 2.5rem;
-        }
-        h1, h2, h3 {
-            color: #800000 !important;
-        }
-        .stButton > button[kind="primary"] {
-            background-color: #800000;
-            border-color: #800000;
-        }
-        .stButton > button[kind="primary"]:hover {
-            background-color: #b22222;
-            border-color: #b22222;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+
+def load_css(css_path: str = "style.css") -> None:
+    path = Path(css_path)
+    if path.exists():
+        st.markdown(f"<style>{path.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
+
+
+load_css()
 
 DB_PATH = Path("yummy.db")
 
