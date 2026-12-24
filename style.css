@@ -1,0 +1,122 @@
+:root {
+  --yummy-bg: #ffffff;
+  --yummy-surface: #fafafa;
+  --yummy-maroon: #800000;
+  --yummy-crimson: #b22222;
+  --yummy-text: #2f4f4f;
+  --yummy-border: #e6d8d8;
+}
+
+/* الاتجاه والنصوص الأساسية */
+.stApp {
+  background-color: var(--yummy-bg) !important;
+  color: var(--yummy-text) !important;
+}
+
+.block-container {
+  direction: rtl;
+  text-align: right;
+  max-width: 1180px;
+  padding-top: 1.5rem;
+  padding-bottom: 3rem;
+}
+
+h1, h2, h3, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3 {
+  color: var(--yummy-maroon) !important;
+  text-align: right;
+}
+
+/* كروت المقاييس والملخص */
+[data-testid="stMetric"] {
+  background: var(--yummy-surface);
+  border: 1px solid var(--yummy-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+[data-testid="stMetricValue"] {
+  color: var(--yummy-maroon) !important;
+  font-size: 1.4rem !important;
+  font-weight: 800 !important;
+}
+
+/* الأزرار الأساسية */
+.stButton > button[kind="primary"] {
+  background-color: var(--yummy-maroon) !important;
+  border-color: var(--yummy-maroon) !important;
+  color: #ffffff !important;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.stButton > button[kind="primary"]:hover {
+  background-color: var(--yummy-crimson) !important;
+  border-color: var(--yummy-crimson) !important;
+}
+
+/* التبويبات */
+[data-testid="stTabs"] [role="tablist"] {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+[data-testid="stTabs"] button[role="tab"] {
+  border-radius: 10px 10px 0 0;
+  font-weight: 700;
+  color: var(--yummy-text);
+}
+
+[data-testid="stTabs"] button[aria-selected="true"] {
+  color: var(--yummy-maroon) !important;
+  border-bottom-color: var(--yummy-maroon) !important;
+}
+
+/* الجداول والـ Expanders */
+[data-testid="stExpander"] {
+  border: 1px solid var(--yummy-border) !important;
+  border-radius: 12px !important;
+  background: var(--yummy-surface);
+}
+
+[data-testid="stDataFrame"] {
+  direction: rtl;
+}
+
+/* ضبط الموبايل */
+@media (max-width: 768px) {
+  .block-container {
+    padding-top: 1rem !important;
+    padding-left: 0.85rem !important;
+    padding-right: 0.85rem !important;
+    padding-bottom: 2rem !important;
+  }
+
+  h1 {
+    font-size: 1.65rem !important;
+  }
+
+  /* رص الأعمدة فوق بعض بسلاسة على الموبايل */
+  [data-testid="stHorizontalBlock"] {
+    flex-direction: column !important;
+    gap: 0.65rem !important;
+  }
+
+  [data-testid="stHorizontalBlock"] > [data-testid="column"] {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
+  /* أزرار الأمثلة السريعة تبقى شبكة 2x2 بدل شريط مضغوط */
+  .stButton > button {
+    min-height: 44px;
+    font-size: 0.9rem !important;
+  }
+
+  [data-testid="stMetricValue"] {
+    font-size: 1.25rem !important;
+  }
+
+  .stTextArea textarea {
+    font-size: 1rem !important;
+  }
+}
