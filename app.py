@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -48,11 +48,17 @@ def get_secret(name: str, default: str = "") -> str:
 
 
 SUPABASE_URL = get_secret("SUPABASE_URL").rstrip("/")
+if SUPABASE_URL and not SUPABASE_URL.startswith(("http://", "https://")):
+    SUPABASE_URL = f"https://{SUPABASE_URL}"
+
 SUPABASE_ANON_KEY = get_secret("SUPABASE_ANON_KEY")
 GEMINI_API_KEY = get_secret("GEMINI_API_KEY")
 
-if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-    st.error("ناقص إعدادات Supabase في Secrets: أضيفي SUPABASE_URL و SUPABASE_ANON_KEY ثم اعملي Reboot app.")
+if not SUPABASE_URL.startswith("https://") or not SUPABASE_ANON_KEY:
+    st.error(
+        "تأكدي إن SUPABASE_URL يبدأ بـ https:// (مثال: https://xxxx.supabase.co) "
+        "وإن SUPABASE_ANON_KEY موجود في Secrets، ثم اعملي Save و Reboot app."
+    )
     st.stop()
 
 
@@ -196,44 +202,78 @@ def user_db_headers(access_token: str) -> Dict[str, str]:
 
 
 def sign_up(email: str, password: str) -> Tuple[bool, str]:
-    resp = requests.post(
-        f"{SUPABASE_URL}/auth/v1/signup",
-        headers=auth_headers(),
-        json={"email": email, "password": password},
-        timeout=15,
-    )
-    data = resp.json() if resp.content else {}
+    try:
+        resp = requests.post(
+            f"{SUPABASE_URL}/auth/v1/signup",
+            headers=auth_headers(),
+            json={"email": email, "password": password},
+            timeout=15,
+        )
+    except Exception as exc:
+        return False, f"تعذر الاتصال بـ Supabase: {exc}"
+
+    try:
+        data = resp.json() if resp.content else {}
+    except Exception:
+        data = {}
+
     if resp.status_code in (200, 201):
         session = data.get("session")
+        user = data.get("user") or {}
         if session and session.get("access_token"):
             st.session_state["auth"] = {
                 "access_token": session["access_token"],
                 "refresh_token": session.get("refresh_token", ""),
-                "user_id": data["user"]["id"],
-                "email": data["user"]["email"],
+                "user_id": user.get("id", ""),
+                "email": user.get("email", email),
             }
             return True, "تم إنشاء الحساب وتسجيل الدخول بنجاح."
-        return True, "تم إنشاء الحساب. لو تفعيل الإيميل مفعّل، راجعي بريدك ثم سجّلي الدخول."
-    return False, data.get("msg") or data.get("error_description") or "تعذر إنشاء الحساب."
+        return True, "تم إنشاء الحساب. راجعي بريدك الإلكتروني لتأكيد الحساب ثم سجّلي الدخول."
+
+    detail = (
+        data.get("msg")
+        or data.get("error_description")
+        or data.get("message")
+        or resp.text
+        or "تعذر إنشاء الحساب."
+    )
+    return False, f"[{resp.status_code}] {detail}"
 
 
 def sign_in(email: str, password: str) -> Tuple[bool, str]:
-    resp = requests.post(
-        f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
-        headers=auth_headers(),
-        json={"email": email, "password": password},
-        timeout=15,
-    )
-    data = resp.json() if resp.content else {}
+    try:
+        resp = requests.post(
+            f"{SUPABASE_URL}/auth/v1/token?grant_type=password",
+            headers=auth_headers(),
+            json={"email": email, "password": password},
+            timeout=15,
+        )
+    except Exception as exc:
+        return False, f"تعذر الاتصال بـ Supabase: {exc}"
+
+    try:
+        data = resp.json() if resp.content else {}
+    except Exception:
+        data = {}
+
     if resp.status_code == 200 and data.get("access_token"):
+        user = data.get("user") or {}
         st.session_state["auth"] = {
             "access_token": data["access_token"],
             "refresh_token": data.get("refresh_token", ""),
-            "user_id": data["user"]["id"],
-            "email": data["user"]["email"],
+            "user_id": user.get("id", ""),
+            "email": user.get("email", email),
         }
         return True, "تم تسجيل الدخول."
-    return False, data.get("msg") or data.get("error_description") or "بيانات الدخول غير صحيحة."
+
+    detail = (
+        data.get("msg")
+        or data.get("error_description")
+        or data.get("message")
+        or resp.text
+        or "بيانات الدخول غير صحيحة."
+    )
+    return False, f"[{resp.status_code}] {detail}"
 
 
 def fetch_meals(access_token: str, start_date: date) -> List[Dict[str, Any]]:
@@ -250,7 +290,7 @@ def fetch_meals(access_token: str, start_date: date) -> List[Dict[str, Any]]:
     )
     if resp.status_code == 200:
         return resp.json()
-    st.error(f"تعذر قراءة الوجبات من قاعدة البيانات: {resp.text}")
+    st.error(f"تعذر قراءة الوجبات من قاعدة البيانات: [{resp.status_code}] {resp.text}")
     return []
 
 
@@ -274,7 +314,7 @@ def insert_meal(access_token: str, user_id: str, payload: Dict[str, Any]) -> boo
     )
     if resp.status_code in (200, 201):
         return True
-    st.error(f"تعذر حفظ الوجبة: {resp.text}")
+    st.error(f"تعذر حفظ الوجبة: [{resp.status_code}] {resp.text}")
     return False
 
 
@@ -349,7 +389,6 @@ def main() -> None:
 
     st.divider()
 
-    # إدخال وجبة جديدة
     st.subheader("أكلتي إيه النهاردة؟")
     with st.form("meal_form", clear_on_submit=True):
         c1, c2 = st.columns([2, 1])
@@ -386,7 +425,6 @@ def main() -> None:
             st.success("تم حفظ الوجبة في حسابك.")
             st.rerun()
 
-    # جلب بيانات المستخدم فقط
     meals = fetch_meals(access_token, date.today() - timedelta(days=30))
     df = pd.DataFrame(meals) if meals else pd.DataFrame()
 
