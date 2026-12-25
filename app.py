@@ -229,11 +229,11 @@ init_db()
 
 with st.sidebar:
     st.header("⚙️ إعدادات Yummy")
-    goal_cal = st.number_input("هدف السعرات اليومي", min_value=800, max_value=6000, value=2000, step=50)
+    goal_cal = st.number_input("هدف السعرات اليومي", min_value=800, max_value=6000, value=2550, step=50)
     c1, c2, c3 = st.columns(3)
-    goal_prot = c1.number_input("بروتين", min_value=20, max_value=400, value=120, step=5)
-    goal_carb = c2.number_input("كارب", min_value=20, max_value=700, value=230, step=5)
-    goal_fat = c3.number_input("دهون", min_value=10, max_value=250, value=65, step=5)
+    goal_prot = c1.number_input("بروتين", min_value=20, max_value=400, value=80, step=5)
+    goal_carb = c2.number_input("كارب", min_value=20, max_value=700, value=350, step=5)
+    goal_fat = c3.number_input("دهون", min_value=10, max_value=250, value=80, step=5)
 
     default_key = os.getenv("GEMINI_API_KEY", "")
     gemini_key = st.text_input(
